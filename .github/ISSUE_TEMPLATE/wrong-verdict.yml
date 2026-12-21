@@ -1,0 +1,25 @@
+name: Wrong verdict
+description: A posting is marked open, closed or unclear and should not be
+labels: [verdict]
+body:
+  - type: input
+    id: posting
+    attributes:
+      label: Posting link
+      description: The company's own posting
+    validations:
+      required: true
+  - type: dropdown
+    id: should
+    attributes:
+      label: It should be
+      options: [open, closed, unclear]
+    validations:
+      required: true
+  - type: textarea
+    id: quote
+    attributes:
+      label: The words that decide it
+      description: Copy the sentence from the posting
+    validations:
+      required: true

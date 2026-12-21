@@ -1,0 +1,54 @@
+name: daily
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write   # to save history.sqlite on the `data` branch
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install httpx jinja2
+      - id: pages
+        uses: actions/configure-pages@v6
+      # The history lives on the `data` branch. No branch means first run; a branch without the file, or any
+      # git error, stops the job, so a failure can never start a fresh history over the only copy.
+      - name: Restore history
+        run: |
+          mkdir -p data
+          git fetch origin
+          if git ls-remote --exit-code --heads origin data >/dev/null; then
+            git show origin/data:history.sqlite > data/history.sqlite
+          elif [ $? -eq 2 ]; then echo "no data branch yet: first run"
+          else exit 1; fi
+      - run: python -m remote_from_india update
+      - run: python -m remote_from_india build --base-url "${{ steps.pages.outputs.base_url }}/"
+      - name: Save history
+        run: |
+          cp data/history.sqlite "$RUNNER_TEMP/history.sqlite"
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin data >/dev/null; then git checkout -f -B data origin/data
+          else git checkout --orphan data && git rm -rfq .; fi
+          cp "$RUNNER_TEMP/history.sqlite" history.sqlite
+          git add -f history.sqlite
+          git commit -qm "history $(date -u +%F)" || echo "history unchanged"
+          git push origin data
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v5

@@ -1,0 +1,30 @@
+# <source> <board token>. Every board below answered with a job list on 14 Dec 2026.
+# Weighted to companies that say they hire remotely.
+greenhouse gitlab
+greenhouse elastic
+greenhouse grafanalabs
+greenhouse vercel
+greenhouse coinbase
+greenhouse reddit
+greenhouse twilio
+greenhouse cloudflare
+greenhouse datadog
+greenhouse stripe
+greenhouse mongodb
+greenhouse samsara
+greenhouse fivetran
+greenhouse duolingo
+ashby supabase
+ashby posthog
+ashby zapier
+ashby linear
+ashby sentry
+ashby ramp
+ashby notion
+ashby openai
+ashby clickhouse
+ashby cohere
+lever sonarsource
+lever jumpcloud
+lever nium
+lever outreach
