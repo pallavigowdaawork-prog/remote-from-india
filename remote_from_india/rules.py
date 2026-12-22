@@ -123,6 +123,13 @@ ANY_COUNTRY = re.compile(r"\bany country where\b", re.I)
 # Wording only a US job uses, even with no place named.
 US_JOB = re.compile(r"\b(?:active|current)\b[^.]{0,25}\bclearance\b|\bTS/SCI\b|\bW-?2\b", re.I)
 STATED_ELSEWHERE = re.compile(r"^\W*(?:location\b|based in\b)|\bcandidates outside\b", re.I)
+REMOTE_LABEL = re.compile(r"remote|anywhere|work from home", re.I)
+REMOTE_SENTENCE = re.compile(
+    r"\b(?:this|the) (?:role|position)\b[^.;]{0,30}\b(?:is|will be)\b[^.;]{0,20}\bremote\b"
+    r"|\bthis is an? (?:fully |100% )?remote (?:role|position)\b"
+    r"|\ball(?: of (?:our|the))? (?:roles|positions) (?:are|is) (?:fully )?remote\b"
+    r"|\ball-remote\b", re.I)
+NOT_ALL_REMOTE = re.compile(r"\b(?:not|no|never|isn't|won't|some|many|most|unless|hybrid)\b", re.I)
 CLAUSES = re.compile(r"[;:]|\bbut\b|\bso\b|\band we\b")
 
 
@@ -191,15 +198,21 @@ def first_place(kinds: list[tuple[str, Place]], kind: str) -> Place | None:
     return next((place for k, place in kinds if k == kind), None)
 
 
-def location_mode(job: Job, place: Place) -> str:
-    """Remote or office. An explicit In-Office, Hybrid or Onsite wins, then a sentence saying the role is remote,
-    then what the place label says."""
+def open_verdict(job: Job, place: Place) -> Verdict:
+    """An open role is remote only when something says so: the location, a sentence about this role or
+    all roles, or the board's own workplace setting. An In-Office, Hybrid or Onsite label overrules them."""
     where = " ".join(p.text for p in job.places if p.field in ("location", "categories.location"))
-    if re.search(r"in-?office|hybrid|on-?site", where, re.I) or job.workplace in ("hybrid", "onsite"):
-        return "office"
-    if re.search(r"\b(?:role|roles|position)\b[^.]{0,40}\b(?:is|are|will be)\b[^.]{0,20}\bremote\b", job.description, re.I):
-        return "remote"
-    return "remote" if re.search("remote", place.text, re.I) or job.workplace == "remote" else "office"
+    if not (re.search(r"in-?office|hybrid|on-?site", where, re.I) or job.workplace in ("hybrid", "onsite")):
+        if REMOTE_LABEL.search(place.text):
+            return Verdict("open", "remote", place.text, place.field, place.text, place.field)
+        for sentence in sentences(job.description):
+            plain = sentence.replace(DOT, ".")
+            found = REMOTE_SENTENCE.search(plain)
+            if found and not NOT_ALL_REMOTE.search(plain[max(0, found.start() - 25):found.end()]):
+                return Verdict("open", "remote", place.text, place.field, shorten(plain, found.start()), "description")
+        if job.workplace == "remote":
+            return Verdict("open", "remote", place.text, place.field, "", "setting")
+    return Verdict("open", "office", place.text, place.field)
 
 
 def judge(job: Job) -> Verdict:
@@ -214,14 +227,17 @@ def decide(job: Job, kinds: list[tuple[str, Place]], said: DescriptionEvidence) 
     india, world, outside = (first_place(kinds, k) for k in ("india", "worldwide", "outside"))
     if india:
         blocker = said.muddled or ((said.outside or said.stated) if not said.india else None)
-        return conflict(india, blocker) if blocker else Verdict("open", location_mode(job, india), india.text, india.field)
+        return conflict(india, blocker) if blocker else open_verdict(job, india)
     if world and outside:
         return conflict(outside, world)
     if world:
         if said.outside:
             return Verdict("closed", "", said.outside.text, said.outside.field)
         blocker = said.doubt or said.named
-        return conflict(world, blocker) if blocker else Verdict("open", location_mode(job, world), world.text, world.field)
+        if blocker:
+            return conflict(world, blocker)
+        verdict = open_verdict(job, world)  # "Global" alone is neither an Indian office nor a remote role
+        return verdict if verdict.mode == "remote" else Verdict("unclear", "", world.text, f"{world.field} (does not say remote)")
     if outside and all(k in ("outside", "filler") for k, _ in kinds):
         blocker = said.india or said.wider
         return conflict(outside, blocker) if blocker else Verdict("closed", "", outside.text, outside.field)
@@ -243,5 +259,5 @@ def decide_from_description(job: Job, kinds: list[tuple[str, Place]], said: Desc
         blocker = said.doubt or said.muddled
         return Verdict("unclear", "", blocker.text, blocker.field)
     if said.india and all(k in ("filler", "maybe") for k, _ in kinds):
-        return Verdict("open", "remote", said.india.text, said.india.field)
+        return open_verdict(job, said.india)
     return Verdict("unclear", "", shown.text, shown.field)

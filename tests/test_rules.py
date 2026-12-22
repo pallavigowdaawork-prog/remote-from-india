@@ -224,3 +224,24 @@ def test_india_label_beside_a_us_line_is_unclear_and_shows_both(sentence):
     verdict = judge(job)
     assert verdict.verdict == "unclear"
     assert verdict.quote == "Remote - India" and sentence.rstrip(".") in verdict.field
+
+
+@pytest.mark.parametrize("location, description, workplace, mode, quote, field", [
+    ("Remote - India", "", "", "remote", "Remote - India", "location"),
+    ("Bangalore, India", "Join us. All of our roles are remote, however some may differ.", "", "remote",
+     "All of our roles are remote, however some may differ.", "description"),
+    ("Bangalore, India", "We work all-remote.", "", "remote", "We work all-remote.", "description"),
+    ("India", "", "remote", "remote", "", "setting"),
+    ("Bangalore, India", "We are a remote-first company with a remote team.", "", "office", "", ""),
+    ("Bangalore, India", "This role is not remote.", "", "office", "", ""),
+    ("Bangalore, India", "Some of our roles are remote.", "", "office", "", ""),
+])
+def test_remote_needs_words_or_the_board_setting(location, description, workplace, mode, quote, field):
+    posting = Job("ashby", "acme", "1", "Software Engineer", "", [Place("location", location)], description, workplace)
+    verdict = judge(posting)
+    assert (verdict.verdict, verdict.mode, verdict.remote_quote, verdict.remote_field) == ("open", mode, quote, field)
+
+
+def test_global_that_does_not_say_remote_is_unclear():
+    posting = Job("ashby", "acme", "1", "Software Engineer", "", [Place("location", "Global")], "")
+    assert judge(posting).verdict == "unclear"

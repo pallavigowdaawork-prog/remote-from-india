@@ -48,7 +48,7 @@ a { color: inherit; text-underline-offset: 3px; }
 .status { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; margin: 0 0 8px; color: var(--soft); }
 .stale { color: var(--warn); font-weight: 600; }
 .board { background: var(--list); border-top: 6px solid var(--rule); }
-.columns { display: grid; grid-template-columns: 130px minmax(0, 1fr) 140px 110px; gap: 16px; padding: 8px 188px 6px 16px; background: var(--black); color: var(--sign); font-weight: 600; }
+.columns { display: grid; grid-template-columns: 130px minmax(0, 1fr) 140px 110px; gap: 16px; padding: 8px 172px 6px 16px; background: var(--black); color: var(--sign); font-weight: 600; }
 ul { list-style: none; margin: 0; padding: 0; }
 .job { display: grid; grid-template-columns: minmax(0, 1fr) 156px; border-bottom: 2px solid var(--thin); overflow-wrap: anywhere; }
 .job summary { display: grid; grid-template-columns: 130px minmax(0, 1fr) 140px 110px; gap: 2px 16px; padding: 12px 16px; cursor: pointer; list-style: none; align-items: baseline; }
@@ -127,8 +127,10 @@ const FIELDS = { "categories.location": "location", "categories.allLocations": "
   offices: "office list", "address.addressCountry": "address" };
 const NAMES = { clickhouse: "ClickHouse", gitlab: "GitLab", grafanalabs: "Grafana Labs", jumpcloud: "JumpCloud", mongodb: "MongoDB",
   openai: "OpenAI", posthog: "PostHog", sonarsource: "SonarSource" };
-const name = board => NAMES[board] || board;
+const name = board => NAMES[board] || board[0].toUpperCase() + board.slice(1);
 let data, state, shown = PAGE;
+const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+const date = iso => String(iso).replace(/(\d{4})-(\d\d)-(\d\d)/g, (_, y, m, d) => `${+d} ${MONTHS[m - 1]} ${y}`);
 
 function make(tag, text, className) {
   const node = document.createElement(tag);
@@ -155,16 +157,24 @@ function marked(text) {
 }
 
 function reason(job) {
-  if (job.field === "history") return make("span", job.quote + ".", "words");
+  if (job.field === "history") return make("span", date(job.quote) + ".", "words");
   const other = /^(.*?) \(disagrees with ([\w.]+): (.*)\)$/s.exec(job.field);
   const box = make("span", "", "words");
   const say = (text, from) => box.append("“", ...marked(text), "” ", make("small", from));
   const field = name => FIELDS[name] || name;
-  if (!other) say(job.quote, `from the posting's ${field(job.field)}, last seen ${job.last_seen}`);
+  if (!other) say(job.quote, `from the posting's ${field(job.field)}, last seen ${date(job.last_seen)}`);
   else {
     say(job.quote, `from the ${field(other[1])}. It also says:`);
-    say(other[3], `from the ${field(other[2])}, last seen ${job.last_seen}`);
+    say(other[3], `from the ${field(other[2])}, last seen ${date(job.last_seen)}`);
   }
+  return box;
+}
+
+/* Needed only when the words above do not themselves say remote */
+function whyRemote(job) {
+  const box = make("span", "", "words");
+  if (job.remote_field === "setting") box.append(make("mark", "Remote"), make("small", "from the job board's own setting"));
+  else box.append("“", ...marked(job.remote_quote), "” ", make("small", `from the ${FIELDS[job.remote_field] || job.remote_field}`));
   return box;
 }
 
@@ -181,11 +191,11 @@ function row(job, note) {
   const item = make("li", "", "job"), box = make("details"), top = make("summary"), more = make("dl");
   const where = job.field === "history" ? "Gone" : job.mode === "remote" ? "Remote" : job.mode === "office" ? "Office in India" : job.verdict === "closed" ? "Closed to India" : "Unclear";
   top.append(make("span", name(job.board), "company"), make("span", job.title, "role"), make("span", where, "where"),
-    make("span", job.posted ? job.posted.slice(0, 10) : "date unknown", "posted"), reason(job));
+    make("span", job.posted ? date(job.posted.slice(0, 10)) : "date unknown", "posted"), reason(job));
   if (note) top.append(make("span", note, "words"));
-  for (const [name, value] of [["Location given", job.location], ["Words found in", job.field.split(" (")[0]], ["First seen", job.first_seen],
-    ["Last seen", job.last_seen], ["Verdict", job.verdict + (job.listed ? "" : ", no longer on the board")]])
-    more.append(make("dt", name), make("dd", value || "not recorded"));
+  if (job.mode === "remote" && job.remote_quote !== job.quote) top.append(whyRemote(job));
+  if (job.location && job.location !== job.quote) more.append(make("dt", "All locations"), make("dd", job.location));
+  more.append(make("dt", "First seen"), make("dd", date(job.first_seen) || "not recorded"));
   box.append(top, more);
   item.append(box, link(job));
   return item;
@@ -212,7 +222,7 @@ function render() {
   let day = "";
   const rows = found.slice(0, shown).flatMap(entry => {
     if (!changes) return [row(entry)];
-    const heading = entry.at === day ? [] : [make("li", day = entry.at, "day")];
+    const heading = entry.at === day ? [] : [make("li", date(day = entry.at), "day")];
     return [...heading, row(entry, describe(entry))];
   });
   if (!found.length) rows.push(nothing(changes));
