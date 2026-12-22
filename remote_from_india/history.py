@@ -9,7 +9,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
     key TEXT PRIMARY KEY, source TEXT, board TEXT, title TEXT, location TEXT, url TEXT, posted TEXT,
     first_seen TEXT, last_seen TEXT, listed INTEGER, gone_on TEXT,
-    verdict TEXT, mode TEXT, quote TEXT, field TEXT);
+    verdict TEXT, mode TEXT, quote TEXT, field TEXT, remote_quote TEXT DEFAULT '', remote_field TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS changes (
     id INTEGER PRIMARY KEY, key TEXT, at TEXT, kind TEXT, old TEXT, new TEXT);
 CREATE TABLE IF NOT EXISTS boards (
@@ -25,6 +25,9 @@ def connect(path: Path) -> sqlite3.Connection:
     db = sqlite3.connect(path)
     db.row_factory = sqlite3.Row
     db.executescript(SCHEMA)
+    for column in ("remote_quote", "remote_field"):  # a history kept from before these existed
+        if column not in {r["name"] for r in db.execute("PRAGMA table_info(jobs)")}:
+            db.execute(f"ALTER TABLE jobs ADD COLUMN {column} TEXT DEFAULT ''")
     return db
 
 
@@ -72,9 +75,10 @@ def record_board(db, source: str, board: str, judged: list[tuple[Job, Verdict]],
 
 
 def save_job(db, job: Job, verdict: Verdict, today: str, first_seen: str) -> None:
-    db.execute("INSERT OR REPLACE INTO jobs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, NULL, ?, ?, ?, ?)",
+    db.execute("INSERT OR REPLACE INTO jobs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, NULL, ?, ?, ?, ?, ?, ?)",
                (job.key, job.source, job.board, job.title, location_text(job), job.url, job.posted, first_seen, today,
-                verdict.verdict, verdict.mode, verdict.quote, verdict.field))
+                verdict.verdict, verdict.mode, verdict.quote, verdict.field,
+                verdict.remote_quote, verdict.remote_field))
 
 
 def note_edits(db, row, job: Job, verdict: Verdict, today: str) -> None:

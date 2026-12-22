@@ -34,6 +34,8 @@ class Verdict:
     mode: str  # remote or office; empty unless the verdict is open
     quote: str  # exact words that decided it
     field: str  # where the quote sits: location, offices, description, title, ...
+    remote_quote: str = ""  # for remote roles: the words that say so; empty when it is the board's own setting
+    remote_field: str = ""  # location, description or setting
 
 
 def html_to_text(markup: str) -> str:

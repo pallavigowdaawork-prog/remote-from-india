@@ -29,7 +29,7 @@ def job_rows(db, today: date) -> list[dict]:
 
 
 def recent_changes(db) -> list[dict]:
-    rows = db.execute("SELECT c.*, j.title, j.board, j.url, j.verdict, j.mode, j.quote, j.field, "
+    rows = db.execute("SELECT c.*, j.title, j.board, j.url, j.verdict, j.mode, j.quote, j.field, j.remote_quote, j.remote_field, "
                       "j.location, j.posted, j.listed, j.first_seen, j.last_seen FROM changes c JOIN jobs j ON j.key = c.key "
                       "ORDER BY c.at DESC, c.id DESC LIMIT ?", (RECENT_CHANGES,))
     return [{**dict(r), "url": web_link(r["url"])} for r in rows]
@@ -53,7 +53,8 @@ def feed_xml(items: list[dict], base_url: str) -> str:
     entries = []
     for job in items:
         when = datetime.fromisoformat(job["since"]).replace(tzinfo=timezone.utc)
-        text = html.escape(f"open, remote: {job['quote']} [{job['field']}]")  # readers show descriptions as HTML
+        text = html.escape(f"open, remote: {job['quote']} [{job['field']}]; remote because of "
+                           f"{job['remote_field']} {job['remote_quote']}".rstrip())  # readers show descriptions as HTML
         entries.append(
             f"<item><title>{escape(job['title'])} ({escape(job['board'])})</title><link>{escape(job['url'])}</link>"
             f"<guid isPermaLink=\"false\">{escape(job['key'])}</guid><pubDate>{format_datetime(when)}</pubDate>"
@@ -75,7 +76,7 @@ def build(db, out_dir: Path, base_url: str = "", today: date | None = None) -> s
     marks = [re.escape(w.strip()).replace("\\ ", " ") for w in sorted(words.split(","), key=len, reverse=True) if w.strip()]
     data = json.dumps({"jobs": rows, "changes": recent_changes(db), "boards": boards, "marks": marks}, ensure_ascii=False)
     page = Environment(loader=FileSystemLoader(TEMPLATES), autoescape=select_autoescape()).get_template("index.html").render(
-        data=data.replace("<", "\\u003c"), counts=counts, built=today.isoformat())
+        data=data.replace("<", "\\u003c"), counts=counts, built=f"{today.day} {today:%b %Y}")
     out_dir.mkdir(parents=True, exist_ok=True)
     shutil.copytree(FONTS, out_dir / "fonts", dirs_exist_ok=True)
     (out_dir / "index.html").write_text(page, encoding="utf-8")
