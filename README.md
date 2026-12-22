@@ -1,10 +1,12 @@
 # remote-from-india: can I apply from India?
 
+**Live page: https://pallavigowdaawork-prog.github.io/remote-from-india/** (updated once a day)
+
 Reads the public job boards of about 28 companies, decides for each engineering posting whether someone
 living in India can apply, and quotes the exact words that decided it. Job boards say "Remote" for roles that
 only a US resident can take; this keeps the words next to the verdict so you can check them.
 
-> **Status, 22 Dec 2026.** It runs on your own machine; the daily run and the public page are not switched on yet. An AI agent read all 19 rows changed by the previous round and 40 random postings against the live boards and found no wrong verdict; that was before the last changes, which opened 5 more roles. No person has checked any verdict.
+> **Status, 22 Dec 2026.** GitHub Actions updates the page above once a day. An AI agent read all 19 rows changed by the previous round and 40 random postings against the live boards and found no wrong verdict; that was before the last changes, which opened 5 more roles. No person has checked any verdict.
 
 A posting is `open`, `closed` or `unclear`. The rule: `open` needs positive proof, and any sign of a limit makes it `unclear`.
 
@@ -51,11 +53,10 @@ and keeps history in `data/history.sqlite`. Boards are listed in `boards.txt` (`
   The font is Hind (SIL OFL, `fonts/LICENSE.txt`), shipped with the site; the page asks nothing of other hosts.
 - `evaluate <labels.jsonl>` prints precision and recall per verdict and lists every mistake. Each line needs `key`, `verdict`, `checked_by`.
 - `.github/workflows/daily.yml` runs `update` and `build` daily, deploys to Pages and keeps `history.sqlite` on a `data`
-  branch (a missing file is a first run only when that branch does not exist). **This workflow has not been run.** Only its
-  YAML syntax was checked.
+  branch (a missing file is a first run only when that branch does not exist).
 
-Setup on GitHub: Settings > Pages > Source "GitHub Actions"; Settings > Actions > General > Workflow permissions "Read and write"
-(the workflow asks for `contents: write`, `pages: write`, `id-token: write`). GitHub pauses scheduled workflows after 60 days
+Setup on GitHub, for a copy of your own: Settings > Pages > Source "GitHub Actions". The workflow asks for the permissions it
+needs. GitHub pauses scheduled workflows after 60 days
 without repository activity; re-enable it in the Actions tab.
 
 ## What is measured
