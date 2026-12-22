@@ -1,4 +1,8 @@
 """History: first seen, last seen, every change, vanished and returned jobs, failed fetches."""
+import sqlite3
+
+import pytest
+
 from conftest import greenhouse_job
 
 
@@ -123,3 +127,63 @@ def test_update_and_page_report_the_same_totals(workspace):
                        greenhouse_job(4, location="Remote - Germany"))
     counts = workspace.update("2026-12-01")
     assert {k: counts[k] for k in ("remote", "office", "unclear", "closed")} == {"remote": 1, "office": 1, "unclear": 1, "closed": 1}
+
+
+@pytest.mark.parametrize("broken", [{"location": {"name": None}}, {"location": None}, {"offices": [{"name": None}]},
+                                    {"title": 5}, {"absolute_url": None}, {"content": 5}, {"first_published": "yesterday"}])
+def test_a_bad_field_skips_its_posting_and_never_counts_as_gone(workspace, broken, capsys):
+    workspace.jobs_are(greenhouse_job(1), greenhouse_job(2))
+    workspace.update("2026-12-01")
+    workspace.jobs_are({**greenhouse_job(1), **broken}, greenhouse_job(2))
+    assert workspace.update("2026-12-02")["failed_boards"] == 0
+    assert "SKIPPED malformed posting greenhouse/acme/1" in capsys.readouterr().out
+    assert workspace.row(1)["listed"] == 1 and workspace.changes() == []
+
+
+def test_expiry_is_after_seven_full_days_and_only_for_open_jobs(workspace):
+    workspace.jobs_are(greenhouse_job(1), greenhouse_job(2, location="Remote - Germany"))
+    workspace.update("2026-12-01")
+    workspace.board_says({})
+    workspace.update("2026-12-08")
+    assert workspace.row(1)["verdict"] == "open"
+    workspace.update("2026-12-09")
+    assert (workspace.row(1)["verdict"], workspace.row(2)["verdict"]) == ("unclear", "closed")
+    workspace.jobs_are(greenhouse_job(1), greenhouse_job(2, location="Remote - Germany"))
+    workspace.update("2026-12-10")
+    assert workspace.changes()[-1][1] == "returned"
+
+
+def test_a_vanished_job_is_logged_once(workspace):
+    workspace.jobs_are(greenhouse_job(1), greenhouse_job(2))
+    workspace.update("2026-12-01")
+    workspace.jobs_are(greenhouse_job(2))
+    workspace.update("2026-12-02")
+    workspace.update("2026-12-03")
+    assert [kind for _, kind, _, _ in workspace.changes()] == ["vanished"]
+
+
+def test_a_removed_board_is_dropped_after_thirty_days(workspace):
+    workspace.jobs_are(greenhouse_job(1))
+    workspace.update("2026-12-01")
+    workspace.boards.write_text("greenhouse other\n", encoding="utf-8")
+    workspace.update("2026-12-31")
+    assert workspace.row(1) is not None
+    workspace.update("2027-01-01")
+    assert workspace.row(1) is None
+
+
+def test_a_history_from_before_the_remote_columns_is_upgraded(workspace):
+    workspace.jobs_are(greenhouse_job(1))
+    workspace.update("2026-12-01")
+    with sqlite3.connect(workspace.db_path) as db:
+        for column in ("remote_quote", "remote_field"):
+            db.execute(f"ALTER TABLE jobs DROP COLUMN {column}")
+    workspace.update("2026-12-02")
+    assert workspace.row(1)["remote_quote"] == "Remote - India"
+
+
+def test_gone_jobs_are_not_counted(workspace):
+    workspace.jobs_are(greenhouse_job(1), greenhouse_job(2))
+    workspace.update("2026-12-01")
+    workspace.jobs_are(greenhouse_job(2))
+    assert workspace.update("2026-12-02")["closed"] == 0

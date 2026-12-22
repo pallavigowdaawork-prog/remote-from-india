@@ -1,5 +1,11 @@
 """Turning each board's real response shape into jobs. No network."""
+import os
+import time
+
+import httpx
 import pytest
+
+from remote_from_india import sources
 
 from remote_from_india.sources import parse_ashby, parse_greenhouse, parse_lever, read_boards
 
@@ -43,3 +49,27 @@ def test_boards_file_errors_name_the_line(tmp_path):
     path.write_text("# comment\ngreenhouse ok\nworkday nope\n", encoding="utf-8")
     with pytest.raises(ValueError, match="boards.txt:3"):
         read_boards(path)
+
+
+def test_requests_are_a_second_apart_and_answers_are_kept_for_an_hour(tmp_path, monkeypatch):
+    fetcher, asked, slept = sources.Fetcher(tmp_path), [], []
+    monkeypatch.setattr(sources.time, "sleep", slept.append)
+    answer = lambda request: asked.append(str(request.url)) or httpx.Response(200, json=[])
+    fetcher.client = httpx.Client(transport=httpx.MockTransport(answer))
+    fetcher.get_json("lever", "a")
+    fetcher.get_json("lever", "b")
+    assert len(asked) == 2 and 0.9 < slept[0] <= 1.0
+    fetcher.get_json("lever", "a")
+    assert len(asked) == 2
+    hour_old = time.time() - 3601
+    os.utime(tmp_path / "lever__a.json", (hour_old, hour_old))
+    fetcher.get_json("lever", "a")
+    assert len(asked) == 3
+
+
+def test_an_http_error_is_an_error(tmp_path):
+    fetcher = sources.Fetcher(tmp_path)
+    fetcher.client = httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(500, json=[])))
+    with pytest.raises(httpx.HTTPStatusError):
+        fetcher.get_json("lever", "a")
+    assert not list(tmp_path.iterdir())

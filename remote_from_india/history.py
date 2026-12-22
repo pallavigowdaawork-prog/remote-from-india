@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS boards (
     PRIMARY KEY (source, board));
 """
 # kind is one of: new, title, location, verdict, vanished, returned
-UNSEEN_DAYS = 7
+UNSEEN_DAYS, REMOVED_BOARD_DAYS = 7, 30
 
 
 def connect(path: Path) -> sqlite3.Connection:
@@ -82,8 +82,8 @@ def save_job(db, job: Job, verdict: Verdict, today: str, first_seen: str) -> Non
 
 
 def note_edits(db, row, job: Job, verdict: Verdict, today: str) -> None:
-    if not row["listed"]:
-        log(db, job.key, today, "returned", f"gone since {row['gone_on']}", verdict.verdict)
+    if not row["listed"] or row["field"] == "history":  # it was gone, or unseen too long: back, not newly opened
+        log(db, job.key, today, "returned", row["quote"], verdict.verdict)
     elif row["verdict"] != verdict.verdict:
         log(db, job.key, today, "verdict", row["verdict"], verdict.verdict)
     if row["title"] != job.title:
@@ -98,10 +98,16 @@ def close_vanished(db, row, today: str) -> None:
                "WHERE key = ?", (today, f"No longer listed on the {row['board']} board since {today}", row["key"]))
 
 
-def expire_unseen(db, today: str) -> None:
-    """A job not seen for a week (its board keeps failing, or left boards.txt) is no longer known to be open."""
-    cutoff = (date.fromisoformat(today) - timedelta(days=UNSEEN_DAYS)).isoformat()
-    for row in db.execute("SELECT * FROM jobs WHERE listed = 1 AND last_seen < ? AND verdict != 'unclear'", (cutoff,)).fetchall():
+def expire_unseen(db, today: str, boards: list[tuple[str, str]]) -> None:
+    """An open job not seen for a week is no longer known to be open. A board taken out of boards.txt is dropped,
+    jobs and all, a month after they were last seen."""
+    cutoff, removed = ((date.fromisoformat(today) - timedelta(days=d)).isoformat() for d in (UNSEEN_DAYS, REMOVED_BOARD_DAYS))
+    for source, board, last_seen in db.execute("SELECT source, board, MAX(last_seen) FROM jobs GROUP BY source, board").fetchall():
+        if (source, board) not in boards and last_seen < removed:
+            db.execute("DELETE FROM changes WHERE key IN (SELECT key FROM jobs WHERE source = ? AND board = ?)", (source, board))
+            for table in ("jobs", "boards"):
+                db.execute(f"DELETE FROM {table} WHERE source = ? AND board = ?", (source, board))
+    for row in db.execute("SELECT * FROM jobs WHERE listed = 1 AND last_seen < ? AND verdict = 'open'", (cutoff,)).fetchall():
         log(db, row["key"], today, "verdict", row["verdict"], "unclear")
         db.execute("UPDATE jobs SET verdict = 'unclear', mode = '', quote = ?, field = 'history' WHERE key = ?",
                    (f"Not seen on the {row['board']} board since {row['last_seen']}", row["key"]))

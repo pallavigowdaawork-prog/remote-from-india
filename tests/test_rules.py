@@ -89,8 +89,8 @@ def test_candidates_must_live_somewhere_else_is_closed():
     assert verdict(location="Remote", description="This role is open to candidates residing in Canada.") == "closed"
 
 
-def test_description_naming_india_opens_a_bare_remote_role():
-    assert verdict(location="Remote", description="This role will be remote, and based in India.") == "open"
+def test_the_text_alone_never_opens_a_role():
+    assert verdict(location="Remote", description="This role will be remote, and based in India.") == "unclear"
 
 
 def test_description_cannot_open_a_job_whose_location_is_elsewhere():
@@ -136,7 +136,7 @@ def test_a_place_named_anywhere_stops_a_worldwide_role_being_open():
 
 def test_a_negative_word_does_not_flip_another_clause():
     text = "You must be based in India; we cannot cover relocation."
-    assert verdict(location="Remote", description=text) == "open"
+    assert verdict(location="Remote - India", description=text) == "open"
     assert verdict(location="Remote, Global", description="We can't hire in India at this time.") == "closed"
 
 
@@ -245,3 +245,50 @@ def test_remote_needs_words_or_the_board_setting(location, description, workplac
 def test_global_that_does_not_say_remote_is_unclear():
     posting = Job("ashby", "acme", "1", "Software Engineer", "", [Place("location", "Global")], "")
     assert judge(posting).verdict == "unclear"
+
+
+@pytest.mark.parametrize("sentence", [
+    "You must be based in Ghana.", "British applicants only.", "Candidates must be stateside.", "A security clearance is required.",
+    "Green card holders preferred.", "You will work 9 to 5 CST.", "This is a hybrid role.", "We are hiring across Africa.",
+    "We cannot hire in APAC for this role.", "You must work from our headquarters every day."])
+def test_any_sign_of_a_limit_stops_a_worldwide_role_being_open(sentence):
+    assert verdict(location="Remote, Global", description=sentence) != "open"
+
+
+@pytest.mark.parametrize("location", ["Hyderabad, Pakistan", "Delhi, New York", "Delhi, NY, USA", "APAC ex-India",
+                                      "Remote, APAC (non-India)", "Remote, anywhere but India"])
+def test_places_that_only_look_like_india(location):
+    assert verdict(location=location) != "open"
+
+
+@pytest.mark.parametrize("sentence", [
+    "Unlike all-remote companies, we are office-first.", "This role is partly remote.", "This role is not eligible for remote work.",
+    "All of our roles are remote except engineering.", "We were all-remote until 2023.", "Our customers are all-remote teams.",
+    "We are moving away from being an all-remote company.", "This role is remote-friendly, with four days in the office."])
+def test_a_sentence_that_takes_remote_back_is_not_proof_of_it(sentence):
+    assert judge(job(location="Bengaluru, India", description=sentence)).mode != "remote"
+
+
+@pytest.mark.parametrize("sentence", ["This is a hybrid role with three days in our Pune office.", "Work location: London"])
+def test_text_against_a_remote_india_label_is_unclear(sentence):
+    assert verdict(location="Remote - India", description=sentence) == "unclear"
+
+
+def test_any_country_where_we_hire_is_unclear_not_closed():
+    text = "NOTE: this role can be located anywhere Acme has a hiring presence."
+    assert verdict(location="Germany", description=text) == "unclear"
+    assert verdict(location="United States", description="You can work from anywhere in the US.") == "closed"
+
+
+def test_an_internal_office_label_is_replaced_by_the_posting_own_location_line():
+    result = judge(job(location="In-Office", description="Intro.\nAvailable Locations: Bangalore India", extra=["Remote India"]))
+    assert (result.verdict, result.quote, result.field) == ("open", "Available Locations: Bangalore India", "description")
+
+
+def test_a_state_code_alone_marks_a_place_outside_india():
+    assert verdict(location="Reno, NV") == "closed"
+
+
+def test_a_us_pay_sentence_does_not_contradict_an_india_label():
+    text = "The salary range for candidates based in the United States is listed below."
+    assert verdict(location="Remote - India", description=text) == "open"
