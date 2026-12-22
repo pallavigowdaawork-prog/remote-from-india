@@ -162,7 +162,7 @@ function reason(job) {
   const box = make("span", "", "words");
   const say = (text, from) => box.append("“", ...marked(text), "” ", make("small", from));
   const field = name => FIELDS[name] || name;
-  if (!other) say(job.quote, `from the posting's ${field(job.field)}, last seen ${date(job.last_seen)}`);
+  if (!other) say(job.quote, `from the ${job.field === "offices" ? "job board's" : "posting's"} ${field(job.field)}, last seen ${date(job.last_seen)}`);
   else {
     say(job.quote, `from the ${field(other[1])}. It also says:`);
     say(other[3], `from the ${field(other[2])}, last seen ${date(job.last_seen)}`);

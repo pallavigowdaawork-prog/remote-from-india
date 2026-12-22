@@ -37,7 +37,8 @@ def recent_changes(db) -> list[dict]:
 def newly_open(db, rows: list[dict], today: date) -> list[dict]:
     """Open remote jobs posted, or turned open, within the last two weeks, newest first."""
     cutoff = (today - timedelta(days=FEED_DAYS)).isoformat()
-    opened = dict(db.execute("SELECT key, MAX(at) FROM changes WHERE new = 'open' AND kind != 'returned' GROUP BY key"))
+    opened = dict(db.execute("SELECT key, MAX(at) FROM changes c WHERE new = 'open' AND (kind != 'returned' OR 'closed' = "
+                             "(SELECT old FROM changes v WHERE v.key = c.key AND kind = 'vanished' AND v.id < c.id ORDER BY id DESC)) GROUP BY key"))
     items = []
     for job in rows:
         if job["verdict"] != "open" or job["mode"] != "remote":

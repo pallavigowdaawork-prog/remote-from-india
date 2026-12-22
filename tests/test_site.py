@@ -4,6 +4,8 @@ import re
 from datetime import date
 from xml.etree import ElementTree
 
+import pytest
+
 from conftest import greenhouse_job
 from remote_from_india import history, site
 
@@ -127,3 +129,16 @@ def test_a_returning_job_is_not_announced_as_newly_opened(workspace, tmp_path):
     workspace.update("2026-12-03")
     items = ElementTree.parse(build(workspace, tmp_path) / "feed.xml").findall("./channel/item")
     assert [i.findtext("guid") for i in items] == ["greenhouse/acme/2"]
+
+
+@pytest.mark.parametrize("before, announced", [("Remote - Germany", True), ("Remote - India", False)])
+def test_a_returning_job_is_new_only_if_it_left_closed(workspace, tmp_path, before, announced):
+    old = {**greenhouse_job(1), "first_published": "2026-01-01T00:00:00-05:00"}
+    workspace.jobs_are({**old, "location": {"name": before}}, greenhouse_job(2))
+    workspace.update("2026-12-01")
+    workspace.jobs_are(greenhouse_job(2))
+    workspace.update("2026-12-02")
+    workspace.jobs_are(old, greenhouse_job(2))
+    workspace.update("2026-12-03")
+    items = ElementTree.parse(build(workspace, tmp_path) / "feed.xml").findall("./channel/item")
+    assert ("greenhouse/acme/1" in [i.findtext("guid") for i in items]) is announced

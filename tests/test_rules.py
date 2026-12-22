@@ -292,3 +292,41 @@ def test_a_state_code_alone_marks_a_place_outside_india():
 def test_a_us_pay_sentence_does_not_contradict_an_india_label():
     text = "The salary range for candidates based in the United States is listed below."
     assert verdict(location="Remote - India", description=text) == "open"
+
+
+def test_a_not_before_the_remote_phrase_takes_it_back():
+    text = "It is not the case that this role is remote."
+    assert judge(job(location="Bengaluru, India", description=text)).mode == "office"
+
+
+def test_only_a_short_line_counts_as_saying_where_the_job_is():
+    story = "Location has shaped our story since two founders met in Berlin " + "and kept on building things " * 5 + "."
+    assert verdict(location="Remote - India", description="Location: Berlin") == "unclear"
+    assert verdict(location="Remote - India", description=story) == "open"
+
+
+@pytest.mark.parametrize("sentence, expected", [
+    ("Have managed teams that work asynchronously across disparate time zones.", "open"),
+    ("You will be the only engineer on this platform.", "open"),
+    ("You must be in a compatible time zone.", "unclear"),
+    ("We need four hours within our time zone.", "unclear"),
+    ("Your time zone should be close to ours.", "unclear"),
+    ("Candidates in a similar time zone are preferred.", "unclear"),
+    ("This role works in the Eastern time zone.", "unclear"),
+    ("This role follows Mountain time.", "unclear"),
+    ("Hours follow the Pacific timezone.", "unclear"),
+    ("Time zone alignment with the team is expected.", "unclear"),
+    ("Only engineers from our list may apply.", "unclear"),
+    ("We are the only platform that hires citizens.", "unclear")])
+def test_time_zones_and_only_count_when_they_ask_something(sentence, expected):
+    assert verdict(location="Remote, Global", description=sentence) == expected
+
+
+@pytest.mark.parametrize("body, quote", [
+    ("Intro.\nAvailable Locations: Austin, TX", "Available Locations: Austin, TX"),
+    ("Available Location: Seoul", "Available Location: Seoul"),
+    ("Available Locations: Austin, TX; Washington D.C.", "Available Locations: Austin, TX; Washington D.C."),
+    ("We pay well.", "Austin, TX")])
+def test_a_closed_office_label_is_replaced_by_the_posting_own_line(body, quote):
+    result = judge(job(location="Hybrid", description=body, extra=["Austin, TX"]))
+    assert (result.verdict, result.quote) == ("closed", quote)

@@ -1,5 +1,6 @@
 """Fake boards: a board answer is written into the cache folder, where `update` finds it fresh."""
 import json
+import socket
 
 import pytest
 
@@ -13,6 +14,13 @@ def greenhouse_job(job_id, title="Backend Engineer", location="Remote - India", 
             "first_published": "2026-12-01T00:00:00-05:00"}
 
 
+def no_network(*args, **kwargs):
+    pytest.fail(f"a test tried to reach the network: {args[:2]}")  # not an OSError, so update cannot swallow it
+
+
+socket.getaddrinfo = socket.socket.connect = no_network
+
+
 class Workspace:
     def __init__(self, folder):
         self.boards, self.cache, self.db_path = folder / "boards.txt", folder / "cache", folder / "history.sqlite"
@@ -24,6 +32,11 @@ class Workspace:
 
     def jobs_are(self, *jobs):
         self.board_says({"jobs": list(jobs)})
+
+    def only_another_board(self):
+        """The acme board leaves boards.txt."""
+        self.boards.write_text("greenhouse other\n", encoding="utf-8")
+        (self.cache / "greenhouse__other.json").write_text('{"jobs": []}', encoding="utf-8")
 
     def update(self, day):
         return run_update(self.boards, self.db_path, self.cache, today=day)
