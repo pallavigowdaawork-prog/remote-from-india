@@ -1,23 +1,20 @@
 """Can someone living in India apply for this job?  The answer is open, closed or unclear.
 
-The one rule: "open" needs positive proof, and any sign of a limit makes it "unclear".
-Each listed location is sorted into a kind (`kind_of_place`); the title and description are read for signs of a limit
-(`DescriptionEvidence`); `decide` combines them. India listed: open, unless the text points somewhere else. Worldwide
-listed: open only if nothing anywhere names a place or sets a condition. Only places outside India: closed.
-Office labels and address countries only count when the location field itself says nothing.
-Every verdict carries the exact words that decided it and the field they sit in.
+The one rule: "open" needs positive proof, and any sign of a limit makes it "unclear". `kind_of_place` sorts each
+listed location, `DescriptionEvidence` reads the title and description for limits, `decide` combines them. India listed:
+open unless the text points elsewhere. Worldwide: open only if nothing names a place or sets a condition. Only places
+outside India: closed. Office labels and address countries count only when the location field says nothing.
 """
 import re
 import unicodedata
 
 from .model import Job, Place, Verdict
 
-# Lists are comma separated so a name can have several words.
 INDIA_WORDS = """india, bengaluru, bangalore, mumbai, delhi, gurugram, gurgaon, hyderabad, pune, chennai, noida, kolkata,
     ahmedabad, kochi, jaipur, chandigarh, coimbatore, thiruvananthapuram, trivandrum, lucknow, indore, nagpur,
     vadodara, surat, bhubaneswar, visakhapatnam, mysuru, mysore, mangalore, vijayawada, patna, bhopal, guwahati,
     dehradun, thane, faridabad, ghaziabad, kerala, karnataka, maharashtra, tamil nadu, telangana, gujarat"""
-# Places that are not India. A job tied to one of these is closed to someone living in India.
+# Lists are comma separated (names can have spaces). A job tied to a place outside India is closed to India.
 COUNTRIES = """afghanistan, albania, algeria, america, andorra, angola, antigua, argentina, armenia, australia, austria,
     azerbaijan, bahamas, bahrain, bangladesh, barbados, belarus, belgium, belize, benin, bhutan, bolivia, bosnia,
     botswana, brazil, brunei, bulgaria, burkina faso, burundi, cabo verde, cambodia, cameroon, canada, chad, chile,
@@ -73,13 +70,15 @@ US_STATE_CODE = re.compile(
     r",\s*(?:AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|IL|IA|KS|KY|LA|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR"
     r"|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC)(?!\w)"
 )
-TIME_ZONES = re.compile(r"\b(?:EST|EDT|ET|CST|CDT|CT|MST|MT|PST|PDT|PT|CET|CEST|GMT|BST|AEST|JST|SGT)\b|UTC[+-]?\d")
-# Signs that not everyone may take the job, even when no place is named.
+TIME_ZONES = re.compile(r"\b(?:EST|EDT|ET|CST|CDT|CT|MST|MT|PST|PDT|PT|CET|CEST|GMT|BST|AEST|JST|SGT)\b|UTC[+-]?\d|(?i:\b(?:eastern|pacific|central|mountain)(?: (?:standard|daylight|european|summer))* time(?: ?zones?)?\b)")
+ASKS = r"(?:must|should|need\w*|requir\w+|overlap\w*|within|between|compatible|same|similar|close|prefer\w*|align\w*|expect\w*|your|our)"
+# Signs of a limit where no place is named. "time zones" counts only beside an ASKS word; a named zone counts alone.
 LIMIT = re.compile(
-    r"\b(?:(?<!not )(?<!read-)only|except(?:ion|ing)?|exclud\w+|citizen\w*|residen\w+|resid(?:e|es|ing)|(?:based|located|live|living) "
+    r"\b(?:(?<!not )(?<!read-)(?:(?<!the )only|only(?! (?:\w+ )?(?:engineer|developer|sre)\b))|except(?:ion|ing)?|exclud\w+|citizen\w*|residen\w+|resid(?:e|es|ing)|(?:based|located|live|living) "
     r"(?:in|within)|relocat\w+|clearance|visas?|permit|green card|sponsor(?:ship)?|work authori[sz]\w+|authori[sz]ed to|"
     r"eligib\w+|right to work|e-verify|social security|w-?2|1099|itar|export control\w*|domestic|lower 48|contiguous|"
-    r"nationals?|nationality|passport|fixed hours|\d{1,2}(?::\d\d)? ?[ap]m|\d{1,2}:\d\d|time ?zones?|overlap (?:with|of|between)|hours? (?:of )?overlap|(?:working|business|core) hours|office|hybrid|on-?site|headquarters?)\b", re.I)
+    r"nationals?|nationality|passport|fixed hours|\d{1,2}(?::\d\d)? ?[ap]m|\d{1,2}:\d\d|overlap (?:with|of|between)|hours? (?:of )?overlap|(?:working|business|core) hours|office|hybrid|on-?site|headquarters?)\b"
+    rf"|\b{ASKS}\b[^.]{{0,60}}\btime ?zones?\b|\btime ?zones?\b[^.]{{0,60}}\b{ASKS}\b", re.I)
 
 
 def compile_words(listed: str) -> re.Pattern:
@@ -133,14 +132,12 @@ def is_engineering_role(title: str) -> bool:
 
 PAY_TALK = re.compile(r"\$|[€£]|\b(?:salary|pay|compensation|range|ote|bonus|equity|benefits?)\b", re.I)
 NEGATION = re.compile(r"\b(?:not|no|never|nor|without|unable|cannot|ineligible|unfortunately|outside|exclud\w+|except\w*|exception)\b|n['\u2019]t", re.I)
-# A clause speaks to the candidate when it has a strong word ("only", "authorized"...), or a weaker one
-# ("based", "living") together with "you", "candidates", "this role"... and is not about somebody else.
+# A clause speaks to the candidate: a STRONG word, or a WEAK one plus an ADDRESSEE, and it is not ABOUT_OTHERS.
 STRONG = re.compile(r"\b(?:only|authori[sz]\w+ (?:\w+ ){0,3}work|work authori[sz]ation|employment authori[sz]ation|eligible to work|right to work|citizen\w*|permit|relocat\w+|work from|hir\w+|consider\w*)\b", re.I)
 WEAK = re.compile(r"\b(?:based|located|within|resid\w+|live|living)\b", re.I)
 ADDRESSEE = re.compile(r"\b(?:you|your|you're|must|candidates?|applicants?|role|position|job)\b", re.I)
 ABOUT_OTHERS = re.compile(r"\b(?:reports? to|managers?|directors?|employees|colleagues|customers|users|people|teams?|groups?)\b", re.I)
 ANY_COUNTRY = re.compile(r"\b(?:any country|anywhere)\b.{0,60}?\b(?:presence|we (?:operate|hire))\b", re.I)
-# A short line saying where the job is.
 STATED_ELSEWHERE = re.compile(r"^\W*(?:(?:work|job|position|office) )?(?:location\b|based in\b)|\bcandidates outside\b", re.I)
 LOCATION_LINE = re.compile(r"^\W*(?:(?:available|office|job|work) )?locations?\b", re.I)
 # A sentence saying this very role is partly or wholly done in an office.
@@ -173,13 +170,9 @@ def shorten(sentence: str, start: int = 0) -> str:
 
 class DescriptionEvidence:
     """What the title and description say. Each part is a Place holding the quote, or None.
-
-    india:   a clause speaking to the candidate welcomes India.
-    outside: such a clause requires somewhere else, or rules India out.
-    stated:  a short "Work location: ..." line naming somewhere else.
-    office:  this role is partly or wholly done in an office.
-    wider:   "any country where we operate": the location field may not be the whole story.
-    limit:   any place or condition at all; enough to stop a worldwide role being open.
+    india, outside: a clause speaking to the candidate welcomes India; requires somewhere else or rules India out.
+    stated: a short "Work location: ..." line naming somewhere else. office: partly or wholly done in an office.
+    wider: "any country where we operate". limit: any place or condition at all, enough to stop worldwide being open.
     """
 
     def __init__(self, job: Job):
@@ -227,14 +220,17 @@ def first_place(kinds: list[tuple[str, Place]], kind: str) -> Place | None:
     return next((place for k, place in kinds if k == kind), None)
 
 
+def own_words(job: Job, place: Place, *wanted) -> Place:
+    """An office-list label is on no page: quote the posting's own line about the place, if it has one."""
+    lines = sorted((s.replace(DOT, ".") for s in sentences(job.description)), key=lambda line: not LOCATION_LINE.search(line))
+    found = next((line for fits in wanted for line in lines if fits(line)), None)
+    return Place("description", shorten(found)) if found and place.field in BACKUP_FIELDS else place
+
+
 def open_verdict(job: Job, place: Place, said: DescriptionEvidence) -> Verdict:
     """An open role is remote only when something says so: the location, a plain sentence about this role or all
     roles, or the board's own workplace setting. An In-Office, Hybrid or Onsite label overrules them."""
-    shown = place
-    if place.field in BACKUP_FIELDS:  # an internal office label is on no page: quote the posting's own location line
-        named = [s for s in sentences(job.description) if INDIA.search(squash(s))]
-        line = next(iter(sorted(named, key=lambda s: not LOCATION_LINE.search(s))), None)  # a location line first
-        shown = Place("description", shorten(line)) if line else place
+    shown = own_words(job, place, lambda line: INDIA.search(squash(line)))
     where = " ".join(p.text for p in job.places if p.field in ("location", "categories.location"))
     if re.search(r"in-?office|hybrid|on-?site", where, re.I) or job.workplace in ("hybrid", "onsite"):
         return Verdict("open", "office", shown.text, shown.field)
@@ -275,8 +271,12 @@ def decide(job: Job, kinds: list[tuple[str, Place]], said: DescriptionEvidence) 
         verdict = open_verdict(job, world, said)  # "Global" alone is neither an Indian office nor a remote role
         return verdict if verdict.mode != "office" else Verdict("unclear", "", world.text, f"{world.field} (does not say remote)")
     if outside and all(k in ("outside", "filler") for k, _ in kinds):
-        blocker = said.india or said.wider
-        return conflict(outside, blocker) if blocker else Verdict("closed", "", outside.text, outside.field)
+        if said.india or said.wider:
+            return conflict(outside, said.india or said.wider)
+        city = re.compile(rf"\b{re.escape(outside.text.split(',')[0])}\b")
+        shown = own_words(job, outside, lambda line: city.search(line) and not INDIA.search(squash(line)),
+                          lambda line: LOCATION_LINE.search(line) and kind_of_place(line) == "outside")
+        return Verdict("closed", "", shown.text, shown.field)
     # The location settles nothing. The text may close the job, but never opens it.
     shown = first_place(kinds, "unknown") or first_place(kinds, "maybe") or (kinds[0][1] if kinds else Place("title", job.title))
     if said.outside:

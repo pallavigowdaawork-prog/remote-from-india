@@ -101,7 +101,7 @@ def test_a_retitled_job_that_is_still_listed_has_not_vanished(workspace):
 def test_a_job_not_seen_for_a_week_becomes_unclear(workspace):
     workspace.jobs_are(greenhouse_job(1))
     workspace.update("2026-12-01")
-    workspace.boards.write_text("greenhouse other\n", encoding="utf-8")  # the board left boards.txt
+    workspace.only_another_board()
     workspace.update("2026-12-07")
     assert workspace.row(1)["verdict"] == "open"
     workspace.update("2026-12-09")
@@ -165,7 +165,7 @@ def test_a_vanished_job_is_logged_once(workspace):
 def test_a_removed_board_is_dropped_after_thirty_days(workspace):
     workspace.jobs_are(greenhouse_job(1))
     workspace.update("2026-12-01")
-    workspace.boards.write_text("greenhouse other\n", encoding="utf-8")
+    workspace.only_another_board()
     workspace.update("2026-12-31")
     assert workspace.row(1) is not None
     workspace.update("2027-01-01")
@@ -187,3 +187,12 @@ def test_gone_jobs_are_not_counted(workspace):
     workspace.update("2026-12-01")
     workspace.jobs_are(greenhouse_job(2))
     assert workspace.update("2026-12-02")["closed"] == 0
+
+
+def test_a_board_still_listed_is_never_dropped_however_long_it_fails(workspace):
+    workspace.jobs_are(greenhouse_job(1))
+    workspace.update("2026-12-01")
+    workspace.board_says({})
+    for day in ("2026-12-15", "2027-01-05", "2027-03-01"):
+        assert workspace.update(day)["failed_boards"] == 1
+    assert workspace.row(1)["listed"] == 1
