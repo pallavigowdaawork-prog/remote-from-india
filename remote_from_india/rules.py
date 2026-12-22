@@ -1,11 +1,10 @@
 """Can someone living in India apply for this job?  The answer is open, closed or unclear.
 
-In plain words: each listed location is sorted into a kind (`kind_of_place`); the title and description are read clause
-by clause for words that speak to the candidate, like "must be authorized to work in the US" (`DescriptionEvidence`);
-`decide` combines them. India listed: open. Worldwide listed: open only if nothing anywhere names a particular place.
-Only places outside India: closed. Contradictions, time-zone limits and "any country where we operate": unclear.
+The one rule: "open" needs positive proof, and any sign of a limit makes it "unclear".
+Each listed location is sorted into a kind (`kind_of_place`); the title and description are read for signs of a limit
+(`DescriptionEvidence`); `decide` combines them. India listed: open, unless the text points somewhere else. Worldwide
+listed: open only if nothing anywhere names a place or sets a condition. Only places outside India: closed.
 Office labels and address countries only count when the location field itself says nothing.
-"Open" needs words saying India (or the world) is welcome. Silence is never "open": it is "unclear".
 Every verdict carries the exact words that decided it and the field they sit in.
 """
 import re
@@ -19,13 +18,23 @@ INDIA_WORDS = """india, bengaluru, bangalore, mumbai, delhi, gurugram, gurgaon, 
     vadodara, surat, bhubaneswar, visakhapatnam, mysuru, mysore, mangalore, vijayawada, patna, bhopal, guwahati,
     dehradun, thane, faridabad, ghaziabad, kerala, karnataka, maharashtra, tamil nadu, telangana, gujarat"""
 # Places that are not India. A job tied to one of these is closed to someone living in India.
-COUNTRIES = """america, argentina, australia, austria, bangladesh, belgium, brazil, bulgaria, canada, chile, china, colombia,
-    costa rica, croatia, czech republic, czechia, denmark, ecuador, egypt, england, estonia, finland, france,
-    germany, greece, hong kong, hungary, iceland, indonesia, ireland, israel, italy, japan, jordan, kenya, korea,
-    latvia, lithuania, luxembourg, malaysia, malta, mexico, morocco, nepal, netherlands, new zealand, nigeria,
-    norway, pakistan, panama, peru, philippines, poland, portugal, qatar, romania, saudi arabia, scotland, serbia,
-    singapore, slovakia, slovenia, south africa, spain, sri lanka, sweden, switzerland, taiwan, thailand, turkey,
-    turkiye, ukraine, united arab emirates, united kingdom, united states, uruguay, vietnam, wales"""
+COUNTRIES = """afghanistan, albania, algeria, america, andorra, angola, antigua, argentina, armenia, australia, austria,
+    azerbaijan, bahamas, bahrain, bangladesh, barbados, belarus, belgium, belize, benin, bhutan, bolivia, bosnia,
+    botswana, brazil, brunei, bulgaria, burkina faso, burundi, cabo verde, cambodia, cameroon, canada, chad, chile,
+    china, colombia, comoros, congo, costa rica, croatia, cuba, cyprus, czech republic, czechia, denmark, djibouti,
+    dominica, dominican republic, ecuador, egypt, el salvador, england, eritrea, estonia, eswatini, ethiopia, fiji,
+    finland, france, gabon, gambia, germany, ghana, greece, grenada, guatemala, guinea, guyana, haiti, honduras,
+    hong kong, hungary, iceland, indonesia, iran, iraq, ireland, israel, italy, ivory coast, jamaica, japan, jordan,
+    kazakhstan, kenya, kiribati, korea, kosovo, kuwait, kyrgyzstan, laos, latvia, lebanon, lesotho, liberia, libya,
+    liechtenstein, lithuania, luxembourg, madagascar, malawi, malaysia, maldives, mali, malta, mauritania, mauritius,
+    mexico, moldova, monaco, mongolia, montenegro, morocco, mozambique, myanmar, namibia, nauru, nepal, netherlands,
+    new zealand, nicaragua, niger, nigeria, north macedonia, norway, oman, pakistan, palau, palestine, panama,
+    paraguay, peru, philippines, poland, portugal, puerto rico, qatar, romania, russia, rwanda, samoa, san marino,
+    saudi arabia, scotland, senegal, serbia, seychelles, sierra leone, singapore, slovakia, slovenia, somalia,
+    south africa, spain, sri lanka, sudan, suriname, sweden, switzerland, syria, taiwan, tajikistan, tanzania,
+    thailand, timor, togo, tonga, trinidad, tunisia, turkey, turkiye, turkmenistan, tuvalu, uganda, ukraine,
+    united arab emirates, united kingdom, united states, uruguay, uzbekistan, vanuatu, venezuela, vietnam, wales,
+    yemen, zambia, zimbabwe"""
 US_STATES_AND_PROVINCES = """alabama, alaska, arizona, arkansas, california, colorado, connecticut, delaware, florida, hawaii, idaho,
     illinois, indiana, iowa, kansas, kentucky, louisiana, maine, maryland, massachusetts, michigan, minnesota,
     mississippi, missouri, montana, nebraska, nevada, new hampshire, new jersey, new mexico, new york,
@@ -45,13 +54,16 @@ CITIES = """san francisco, bay area, silicon valley, nyc, seattle, austin, bosto
     medellin, santiago, lima, montevideo, cork, galway, bordeaux, lyon, grenoble, montpellier, toulouse, princeton,
     georgia, bochum, novi sad, cologne, stuttgart, dusseldorf, utrecht, eindhoven, gothenburg, edinburgh, glasgow,
     manchester, bristol, cambridge, belfast, thessaloniki, cluj, gdansk, poznan, bratislava, zagreb, great britain"""
-REGIONS = "emea, europe, european, north america, namer, amer, americas, latam, latin america, dach, benelux, nordics, middle east"
+REGIONS = """emea, europe, european, north america, namer, amer, americas, latam, latin america, latin american, dach,
+    benelux, nordic, nordics, scandinavia, middle east, africa, african, oceania, caribbean, eea, schengen,
+    european economic area, american, americans, british, canadian, german, french, dutch, irish, spanish, italian,
+    polish, portuguese, swiss, swedish, australian, japanese, chinese, brazilian, mexican, stateside, the states"""
 
 # Regions that probably include India but do not say so: never open, never closed.
 MAYBE_INDIA_WORDS = "apac, apj, apjc, japac, asia, asia pacific"
 WORLDWIDE_WORDS = "worldwide, global, globally, anywhere"
 # A location that says "except India" or "not US" is too tricky to read: unknown.
-EXCLUSION_WORDS = "excl, excluding, except, outside, not, no, without, other than"
+EXCLUSION_WORDS = "excl, excluding, except, outside, not, no, non, ex, but, without, other than"
 FILLER_WORDS = "remote, hybrid, in-office, in office, onsite, on-site, distributed, n/a, na, location, tbd, flexible, hq, office"
 
 # Capital-letter abbreviations, matched case-sensitively so "US" is never found inside "focus" or "business",
@@ -61,8 +73,13 @@ US_STATE_CODE = re.compile(
     r",\s*(?:AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|IL|IA|KS|KY|LA|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR"
     r"|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC)(?!\w)"
 )
-TIME_ZONE_ABBREVIATIONS = re.compile(r"\b(?:EST|EDT|PST|PDT|CET|CEST|GMT)\b|UTC[+-]?\d")
-TIME_ZONE_WORDS = re.compile(r"\btime ?zones?\b|\boverlap\b|\bworking hours\b|\b(?:Pacific|Eastern|Central European)\b", re.I)
+TIME_ZONES = re.compile(r"\b(?:EST|EDT|ET|CST|CDT|CT|MST|MT|PST|PDT|PT|CET|CEST|GMT|BST|AEST|JST|SGT)\b|UTC[+-]?\d")
+# Signs that not everyone may take the job, even when no place is named.
+LIMIT = re.compile(
+    r"\b(?:(?<!not )(?<!read-)only|except(?:ion|ing)?|exclud\w+|citizen\w*|residen\w+|resid(?:e|es|ing)|(?:based|located|live|living) "
+    r"(?:in|within)|relocat\w+|clearance|visas?|permit|green card|sponsor(?:ship)?|work authori[sz]\w+|authori[sz]ed to|"
+    r"eligib\w+|right to work|e-verify|social security|w-?2|1099|itar|export control\w*|domestic|lower 48|contiguous|"
+    r"nationals?|nationality|passport|fixed hours|\d{1,2}(?::\d\d)? ?[ap]m|\d{1,2}:\d\d|time ?zones?|overlap (?:with|of|between)|hours? (?:of )?overlap|(?:working|business|core) hours|office|hybrid|on-?site|headquarters?)\b", re.I)
 
 
 def compile_words(listed: str) -> re.Pattern:
@@ -90,9 +107,12 @@ def names_outside_india(text: str) -> bool:
 def kind_of_place(text: str) -> str:
     """india, worldwide, maybe, outside, filler or unknown."""
     text = squash(text)
-    if EXCLUSION.search(text) or TIME_ZONE_ABBREVIATIONS.search(text):
+    if EXCLUSION.search(text) or TIME_ZONES.search(text):
         return "unknown"
     if INDIA.search(text):
+        # "Delhi, New York" and "Hyderabad, Pakistan" are not India; "New York or Bengaluru" lists both.
+        if any(INDIA.search(part) and names_outside_india(part) for part in re.split(r";|\||/|&| or | and ", text)):
+            return "unknown"
         return "india"
     if WORLDWIDE.search(text) and not names_outside_india(text):
         return "worldwide"
@@ -113,23 +133,30 @@ def is_engineering_role(title: str) -> bool:
 
 PAY_TALK = re.compile(r"\$|[€£]|\b(?:salary|pay|compensation|range|ote|bonus|equity|benefits?)\b", re.I)
 NEGATION = re.compile(r"\b(?:not|no|never|nor|without|unable|cannot|ineligible|unfortunately|outside|exclud\w+|except\w*|exception)\b|n['\u2019]t", re.I)
-# A clause speaks to the candidate when it has a strong word ("must", "only", "authorized"...), or a weaker one
+# A clause speaks to the candidate when it has a strong word ("only", "authorized"...), or a weaker one
 # ("based", "living") together with "you", "candidates", "this role"... and is not about somebody else.
 STRONG = re.compile(r"\b(?:only|authori[sz]\w+ (?:\w+ ){0,3}work|work authori[sz]ation|employment authori[sz]ation|eligible to work|right to work|citizen\w*|permit|relocat\w+|work from|hir\w+|consider\w*)\b", re.I)
 WEAK = re.compile(r"\b(?:based|located|within|resid\w+|live|living)\b", re.I)
 ADDRESSEE = re.compile(r"\b(?:you|your|you're|must|candidates?|applicants?|role|position|job)\b", re.I)
 ABOUT_OTHERS = re.compile(r"\b(?:reports? to|managers?|directors?|employees|colleagues|customers|users|people|teams?|groups?)\b", re.I)
-ANY_COUNTRY = re.compile(r"\bany country where\b", re.I)
-# Wording only a US job uses, even with no place named.
-US_JOB = re.compile(r"\b(?:active|current)\b[^.]{0,25}\bclearance\b|\bTS/SCI\b|\bW-?2\b", re.I)
-STATED_ELSEWHERE = re.compile(r"^\W*(?:location\b|based in\b)|\bcandidates outside\b", re.I)
+ANY_COUNTRY = re.compile(r"\b(?:any country|anywhere)\b.{0,60}?\b(?:presence|we (?:operate|hire))\b", re.I)
+# A short line saying where the job is.
+STATED_ELSEWHERE = re.compile(r"^\W*(?:(?:work|job|position|office) )?(?:location\b|based in\b)|\bcandidates outside\b", re.I)
+LOCATION_LINE = re.compile(r"^\W*(?:(?:available|office|job|work) )?locations?\b", re.I)
+# A sentence saying this very role is partly or wholly done in an office.
+OFFICE = re.compile(
+    r"\bthis (?:is a |role is |position is )(?:\w+ )?hybrid\b|\bhybrid (?:role|position)\b"
+    r"|\b(?:you will|you'll|you must|this role|this position)\b[^.]{0,60}\b(?:(?:from|in) (?:the|our) [^.]{0,30}(?:office|headquarters)|days? (?:a|per) week)", re.I)
 REMOTE_LABEL = re.compile(r"remote|anywhere|work from home", re.I)
+# Only a plain statement about this role or all roles counts, and nothing may take it back.
 REMOTE_SENTENCE = re.compile(
-    r"\b(?:this|the) (?:role|position)\b[^.;]{0,30}\b(?:is|will be)\b[^.;]{0,20}\bremote\b"
-    r"|\bthis is an? (?:fully |100% )?remote (?:role|position)\b"
-    r"|\ball(?: of (?:our|the))? (?:roles|positions) (?:are|is) (?:fully )?remote\b"
-    r"|\ball-remote\b", re.I)
-NOT_ALL_REMOTE = re.compile(r"\b(?:not|no|never|isn't|won't|some|many|most|unless|hybrid)\b", re.I)
+    r"(?:\bthis (?:role|position) (?:is|will be) (?:an? )?(?:fully |100% )?remote"
+    r"|\bthis is an? (?:fully |100% )?remote (?:role|position)"
+    r"|\ball (?:of )?(?:our )?(?:roles|positions) (?:are|is) (?:fully )?remote"
+    r"|\b(?:we are|we\u2019re|we're|we work) (?:an? )?(?:fully )?all-remote"
+    r"|\bremote(?:ly)?,? (?:from )?(?:anywhere )?in India)\b"
+    r"(?!-|[^.,;]*\b(?:except|until|but|days?|office)\b)", re.I)
+NOT_REMOTE = re.compile(r"\b(?:not|no|never|unlike|isn't|partly|some|many|most|hybrid)\b", re.I)
 CLAUSES = re.compile(r"[;:]|\bbut\b|\bso\b|\band we\b")
 
 
@@ -149,41 +176,43 @@ class DescriptionEvidence:
 
     india:   a clause speaking to the candidate welcomes India.
     outside: such a clause requires somewhere else, or rules India out.
-    muddled: a negative clause about somewhere else ("not open to candidates outside the US"): says nothing safe.
-    doubt:   a time zone that may exclude India.
+    stated:  a short "Work location: ..." line naming somewhere else.
+    office:  this role is partly or wholly done in an office.
     wider:   "any country where we operate": the location field may not be the whole story.
-    stated:  a short "Location: ..." or "Based in ..." line naming somewhere else; contradicts an India label.
-    named:   any sentence at all that names a place; enough to stop a worldwide role being open.
+    limit:   any place or condition at all; enough to stop a worldwide role being open.
     """
 
     def __init__(self, job: Job):
-        self.india = self.outside = self.doubt = self.muddled = self.wider = self.named = self.stated = None
+        self.india = self.outside = self.stated = self.office = self.wider = self.limit = None
         for field, text in (("title", job.title), ("description", job.description)):
             for sentence in sentences(text):
                 self._read(field, sentence)
 
+    def _note(self, kind: str, place: Place) -> None:
+        setattr(self, kind, getattr(self, kind) or place)
+
     def _read(self, field: str, sentence: str) -> None:
         plain = sentence.replace(DOT, "")
+        flat = squash(plain)
         place = Place(field, shorten(sentence.replace(DOT, ".")))
-        if ANY_COUNTRY.search(plain):
-            self.wider = self.wider or place
-        if US_JOB.search(plain):
-            self.outside = self.outside or place
-        if len(plain) < 60 and STATED_ELSEWHERE.search(plain) and names_outside_india(plain) and not INDIA.search(squash(plain)):
-            self.stated = self.stated or place
+        if ANY_COUNTRY.search(flat):
+            self._note("wider", place)
+        outside, india = names_outside_india(plain), bool(INDIA.search(flat))
+        if outside or india or MAYBE_INDIA.search(flat) or LIMIT.search(flat) or TIME_ZONES.search(flat):
+            self._note("limit", place)
+        if OFFICE.search(flat) and not NEGATION.search(flat):
+            self._note("office", place)
+        if len(plain) < 160 and outside and not india and STATED_ELSEWHERE.search(plain):
+            self._note("stated", place)
         for clause in CLAUSES.split(plain):
             has_india, has_outside = bool(INDIA.search(squash(clause))), names_outside_india(clause)
-            if has_india or has_outside:
-                self.named = self.named or place
-            if (TIME_ZONE_ABBREVIATIONS.search(clause) or (TIME_ZONE_WORDS.search(clause) and has_outside)) and not (
-                    has_india or MAYBE_INDIA.search(clause)):
-                self.doubt = self.doubt or place
             if (has_india or has_outside) and not PAY_TALK.search(plain) and self._speaks_to_candidate(clause):
-                if NEGATION.search(clause):
-                    kind = "outside" if has_india else "muddled"
-                else:
-                    kind = "india" if has_india else "outside"
-                setattr(self, kind, getattr(self, kind) or place)
+                if not NEGATION.search(clause):
+                    self._note("india" if has_india else "outside", place)
+                elif has_india:
+                    self._note("outside", place)
+                else:  # "not open to candidates outside the US" contradicts an India label
+                    self._note("stated", place)
 
     @staticmethod
     def _speaks_to_candidate(clause: str) -> bool:
@@ -198,21 +227,29 @@ def first_place(kinds: list[tuple[str, Place]], kind: str) -> Place | None:
     return next((place for k, place in kinds if k == kind), None)
 
 
-def open_verdict(job: Job, place: Place) -> Verdict:
-    """An open role is remote only when something says so: the location, a sentence about this role or
-    all roles, or the board's own workplace setting. An In-Office, Hybrid or Onsite label overrules them."""
+def open_verdict(job: Job, place: Place, said: DescriptionEvidence) -> Verdict:
+    """An open role is remote only when something says so: the location, a plain sentence about this role or all
+    roles, or the board's own workplace setting. An In-Office, Hybrid or Onsite label overrules them."""
+    shown = place
+    if place.field in BACKUP_FIELDS:  # an internal office label is on no page: quote the posting's own location line
+        named = [s for s in sentences(job.description) if INDIA.search(squash(s))]
+        line = next(iter(sorted(named, key=lambda s: not LOCATION_LINE.search(s))), None)  # a location line first
+        shown = Place("description", shorten(line)) if line else place
     where = " ".join(p.text for p in job.places if p.field in ("location", "categories.location"))
-    if not (re.search(r"in-?office|hybrid|on-?site", where, re.I) or job.workplace in ("hybrid", "onsite")):
-        if REMOTE_LABEL.search(place.text):
-            return Verdict("open", "remote", place.text, place.field, place.text, place.field)
-        for sentence in sentences(job.description):
-            plain = sentence.replace(DOT, ".")
-            found = REMOTE_SENTENCE.search(plain)
-            if found and not NOT_ALL_REMOTE.search(plain[max(0, found.start() - 25):found.end()]):
-                return Verdict("open", "remote", place.text, place.field, shorten(plain, found.start()), "description")
-        if job.workplace == "remote":
-            return Verdict("open", "remote", place.text, place.field, "", "setting")
-    return Verdict("open", "office", place.text, place.field)
+    if re.search(r"in-?office|hybrid|on-?site", where, re.I) or job.workplace in ("hybrid", "onsite"):
+        return Verdict("open", "office", shown.text, shown.field)
+    remote = (place.text, place.field) if REMOTE_LABEL.search(place.text) else None
+    for sentence in [] if remote else sentences(job.description):
+        plain = sentence.replace(DOT, ".")
+        found = REMOTE_SENTENCE.search(plain)
+        if found and not NOT_REMOTE.search(plain[:found.end()]):
+            remote = (shorten(plain, found.start()), "description")
+            break
+    if not remote and job.workplace == "remote":
+        remote = ("", "setting")
+    if remote and said.office:
+        return conflict(shown, said.office)
+    return Verdict("open", "remote" if remote else "office", shown.text, shown.field, *(remote or ()))
 
 
 def judge(job: Job) -> Verdict:
@@ -226,38 +263,27 @@ def judge(job: Job) -> Verdict:
 def decide(job: Job, kinds: list[tuple[str, Place]], said: DescriptionEvidence) -> Verdict:
     india, world, outside = (first_place(kinds, k) for k in ("india", "worldwide", "outside"))
     if india:
-        blocker = said.muddled or ((said.outside or said.stated) if not said.india else None)
-        return conflict(india, blocker) if blocker else open_verdict(job, india)
+        blocker = said.stated or (said.outside if not said.india else None)
+        return conflict(india, blocker) if blocker else open_verdict(job, india, said)
     if world and outside:
         return conflict(outside, world)
     if world:
         if said.outside:
             return Verdict("closed", "", said.outside.text, said.outside.field)
-        blocker = said.doubt or said.named
-        if blocker:
-            return conflict(world, blocker)
-        verdict = open_verdict(job, world)  # "Global" alone is neither an Indian office nor a remote role
-        return verdict if verdict.mode == "remote" else Verdict("unclear", "", world.text, f"{world.field} (does not say remote)")
+        if said.limit:
+            return conflict(world, said.limit)
+        verdict = open_verdict(job, world, said)  # "Global" alone is neither an Indian office nor a remote role
+        return verdict if verdict.mode != "office" else Verdict("unclear", "", world.text, f"{world.field} (does not say remote)")
     if outside and all(k in ("outside", "filler") for k, _ in kinds):
         blocker = said.india or said.wider
         return conflict(outside, blocker) if blocker else Verdict("closed", "", outside.text, outside.field)
-    return decide_from_description(job, kinds, said)
+    # The location settles nothing. The text may close the job, but never opens it.
+    shown = first_place(kinds, "unknown") or first_place(kinds, "maybe") or (kinds[0][1] if kinds else Place("title", job.title))
+    if said.outside:
+        return conflict(shown, said.india) if said.india else Verdict("closed", "", said.outside.text, said.outside.field)
+    return Verdict("unclear", "", shown.text, shown.field)
 
 
 def conflict(place: Place, other: Place) -> Verdict:
     """Two statements disagree, so say nothing definite. Quote one and name the other."""
     return Verdict("unclear", "", place.text, f"{place.field} (disagrees with {other.field}: {other.text[:160]})")
-
-
-def decide_from_description(job: Job, kinds: list[tuple[str, Place]], said: DescriptionEvidence) -> Verdict:
-    """The location field did not settle it. A clause naming a place may, but never to open when the
-    location field points elsewhere."""
-    shown = first_place(kinds, "unknown") or first_place(kinds, "maybe") or (kinds[0][1] if kinds else Place("title", job.title))
-    if said.outside:
-        return conflict(shown, said.india) if said.india else Verdict("closed", "", said.outside.text, said.outside.field)
-    if said.doubt or said.muddled:
-        blocker = said.doubt or said.muddled
-        return Verdict("unclear", "", blocker.text, blocker.field)
-    if said.india and all(k in ("filler", "maybe") for k, _ in kinds):
-        return open_verdict(job, said.india)
-    return Verdict("unclear", "", shown.text, shown.field)

@@ -104,3 +104,26 @@ def test_the_font_and_its_licence_ship_with_the_page(workspace, tmp_path):
     out = build(workspace, tmp_path)
     names = {p.name for p in (out / "fonts").iterdir()}
     assert "LICENSE.txt" in names and "hind-latin-400-normal.woff2" in names
+
+
+def test_feed_titles_are_escaped_and_gone_jobs_leave_the_page(workspace, tmp_path):
+    workspace.jobs_are(greenhouse_job(1, title="Engineer <img src=x>"), greenhouse_job(2))
+    workspace.update("2026-12-09")
+    assert "&amp;lt;img" in (build(workspace, tmp_path) / "feed.xml").read_text(encoding="utf-8")
+    workspace.jobs_are(greenhouse_job(2))
+    workspace.update("2026-12-10")
+    data = embedded_data(build(workspace, tmp_path))
+    assert [j["key"] for j in data["jobs"]] == ["greenhouse/acme/2"]
+    assert [c["kind"] for c in data["changes"]] == ["vanished"]
+
+
+def test_a_returning_job_is_not_announced_as_newly_opened(workspace, tmp_path):
+    old = {**greenhouse_job(1), "first_published": "2026-01-01T00:00:00-05:00"}
+    workspace.jobs_are(old, greenhouse_job(2))
+    workspace.update("2026-12-01")
+    workspace.jobs_are(greenhouse_job(2))
+    workspace.update("2026-12-02")
+    workspace.jobs_are(old, greenhouse_job(2))
+    workspace.update("2026-12-03")
+    items = ElementTree.parse(build(workspace, tmp_path) / "feed.xml").findall("./channel/item")
+    assert [i.findtext("guid") for i in items] == ["greenhouse/acme/2"]

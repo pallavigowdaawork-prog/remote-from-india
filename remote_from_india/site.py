@@ -13,7 +13,7 @@ from . import history, rules
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 TEMPLATES, FONTS = (Path(__file__).resolve().parent.parent / name for name in ("templates", "fonts"))
-FEED_DAYS, GONE_JOBS_KEPT_DAYS, RECENT_CHANGES = 14, 30, 150
+FEED_DAYS, RECENT_CHANGES = 14, 150
 
 
 def web_link(url: str) -> str:
@@ -21,10 +21,9 @@ def web_link(url: str) -> str:
     return url if urlparse(url).scheme in ("http", "https") else ""
 
 
-def job_rows(db, today: date) -> list[dict]:
-    oldest_gone = (today - timedelta(days=GONE_JOBS_KEPT_DAYS)).isoformat()
-    rows = db.execute("SELECT * FROM jobs WHERE listed = 1 OR gone_on >= ? "
-                      "ORDER BY mode = 'remote' DESC, posted DESC, title", (oldest_gone,))
+def job_rows(db) -> list[dict]:
+    """Jobs still listed. Gone ones are on the page only as entries in the recent changes."""
+    rows = db.execute("SELECT * FROM jobs WHERE listed = 1 ORDER BY mode = 'remote' DESC, posted DESC, title")
     return [{**dict(r), "url": web_link(r["url"])} for r in rows]
 
 
@@ -38,10 +37,10 @@ def recent_changes(db) -> list[dict]:
 def newly_open(db, rows: list[dict], today: date) -> list[dict]:
     """Open remote jobs posted, or turned open, within the last two weeks, newest first."""
     cutoff = (today - timedelta(days=FEED_DAYS)).isoformat()
-    opened = dict(db.execute("SELECT key, MAX(at) FROM changes WHERE new = 'open' GROUP BY key").fetchall())
+    opened = dict(db.execute("SELECT key, MAX(at) FROM changes WHERE new = 'open' AND kind != 'returned' GROUP BY key"))
     items = []
     for job in rows:
-        if job["verdict"] != "open" or job["mode"] != "remote" or not job["listed"]:
+        if job["verdict"] != "open" or job["mode"] != "remote":
             continue
         since = max(job["posted"][:10], opened.get(job["key"], ""))
         if since >= cutoff:
@@ -56,7 +55,7 @@ def feed_xml(items: list[dict], base_url: str) -> str:
         text = html.escape(f"open, remote: {job['quote']} [{job['field']}]; remote because of "
                            f"{job['remote_field']} {job['remote_quote']}".rstrip())  # readers show descriptions as HTML
         entries.append(
-            f"<item><title>{escape(job['title'])} ({escape(job['board'])})</title><link>{escape(job['url'])}</link>"
+            f"<item><title>{escape(html.escape(job['title']))} ({escape(job['board'])})</title><link>{escape(job['url'])}</link>"
             f"<guid isPermaLink=\"false\">{escape(job['key'])}</guid><pubDate>{format_datetime(when)}</pubDate>"
             f"<description>{escape(text)}</description></item>")
     return ('<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel>'
@@ -68,7 +67,7 @@ def feed_xml(items: list[dict], base_url: str) -> str:
 
 def build(db, out_dir: Path, base_url: str = "", today: date | None = None) -> str:
     today = today or date.today()
-    rows = job_rows(db, today)
+    rows = job_rows(db)
     boards = [dict(r) for r in db.execute("SELECT * FROM boards ORDER BY source, board")]
     items = newly_open(db, rows, today)
     counts = history.totals(db)

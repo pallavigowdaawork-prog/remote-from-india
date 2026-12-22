@@ -24,7 +24,7 @@ def main(argv: list[str] | None = None) -> int:
         counts = run_update(BOARDS, DB, CACHE)
         print(counts)
         if counts["failed_boards"]:
-            print(f"WARNING: {counts['failed_boards']} of {counts['boards']} boards failed; their jobs were left as they were")
+            print(f"WARNING: {counts['failed_boards']} of {counts['boards']} boards failed; their jobs are kept, and show as unclear after 7 days unseen")
         return 1 if counts["failed_boards"] == counts["boards"] else 0
     if args.command == "build":
         print(site.build(history.connect(DB), SITE, args.base_url))

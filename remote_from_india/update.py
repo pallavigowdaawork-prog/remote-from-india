@@ -27,9 +27,10 @@ def run_update(boards_file: Path, db_path: Path, cache_dir: Path, today: str | N
             print(f"FAILED {source}/{board}: {error}")
             continue
         judged = [(job, judge(job)) for job in everything if is_engineering_role(job.title)]
-        history.record_board(db, source, board, judged, {job.key for job in everything}, today)
+        listed = {job.key for job in everything} | {problem.split(": ")[0] for problem in skipped}  # unreadable is not gone
+        history.record_board(db, source, board, judged, listed, today)
         print(f"ok {source}/{board}: {len(judged)} engineering jobs of {len(everything)}")
         for problem in skipped:
             print(f"  SKIPPED malformed posting {problem}")
-    history.expire_unseen(db, today)
+    history.expire_unseen(db, today, boards)
     return {**history.totals(db), "boards": len(boards), "failed_boards": failed}

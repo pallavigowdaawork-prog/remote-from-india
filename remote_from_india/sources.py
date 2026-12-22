@@ -2,7 +2,7 @@
 import html
 import json
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import httpx
@@ -66,13 +66,23 @@ def expect(data, kind):
     return data
 
 
+def checked(job: Job) -> Job:
+    """A wrongly typed or missing value is this posting's problem, found here and not later in the update or build."""
+    texts = [job.title, job.url, job.description, job.posted, *(part for p in job.places for part in (p.field, p.text))]
+    if not all(isinstance(text, str) for text in texts) or not job.title or job.job_id in ("", "None"):
+        raise TypeError("a field is missing or is not text")
+    if job.posted:
+        date.fromisoformat(job.posted[:10])
+    return job
+
+
 def each_posting(source: str, board: str, items: list, make, skipped: list[str] | None) -> list[Job]:
     """Build a Job from every posting. A malformed one is skipped and reported; the rest of the board still counts."""
     jobs, skipped = [], [] if skipped is None else skipped
     for item in items:
         try:
-            jobs.append(make(item))
-        except (KeyError, TypeError, AttributeError) as error:
+            jobs.append(checked(make(item)))
+        except (KeyError, TypeError, AttributeError, ValueError, OverflowError, OSError) as error:
             name = item.get("id", "?") if isinstance(item, dict) else "?"
             skipped.append(f"{source}/{board}/{name}: {type(error).__name__} {error}")
     if items and not jobs:
